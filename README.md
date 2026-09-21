@@ -84,7 +84,29 @@ Mediante la Transformada Rápida de Fourier (FFT) y algoritmos de detección de 
 
 ![Análisis Espectral y Armónicos](fig3_espectro_armonicos.png)
 
-*Figura 4: Detección de picos espectrales dominantes en el rango de voz y descomposición temporal de armónicos individuales junto con su superposición combinada.*
+### 5. Interfaz Gráfica Interactiva (Laboratorio Flotante - CustomTkinter)
+
+El proyecto incluye un entorno interactivo en tiempo real ([`app.py`](app.py) / [`run.sh`](run.sh)) desarrollado sobre CustomTkinter con capacidades avanzadas de laboratorio:
+- **Modo Flotante:** Opción *Always-on-Top* para operar en paralelo con guías de laboratorio o editores.
+- **Grabación y Carga de Audio:** Captura en vivo de 3 segundos mediante `sounddevice` o importación de pistas `.wav`.
+- **Explorador Interactivo de Armónicos:** Permite activar/desactivar armónicos detectados, aplicar retardos temporales ajustables (ej. 3.0 ms) y reproducir la señal sintetizada al instante.
+- **Visualizador Espectral Multimodulación:** Inspección interactiva de formas de onda y densidades espectrales para AM, FM, PM, ASK, FSK y PSK.
+
+![Interfaz - Modulación AM](gui_app_preview.png)
+
+*Figura 5: Panel de filtrado pasabanda y modulación de alta frecuencia a 1 MHz.*
+
+![Interfaz - Síntesis de Armónicos](gui_app_armonicos.png)
+
+*Figura 6: Explorador y sintetizador interactivo de armónicos con controles de retardo temporal y reproducción de audio.*
+
+![Interfaz - Modulaciones Analógicas](gui_app_analogicas.png)
+
+*Figura 7: Comparativa interactiva de señales moduladoras y espectros para modulación angular y de amplitud.*
+
+![Interfaz - Modulaciones Digitales](gui_app_digitales.png)
+
+*Figura 8: Comparativa interactiva de tren de bits PCM y modulaciones por desplazamiento (ASK, FSK, PSK).*
 
 ---
 
