@@ -1,112 +1,79 @@
-# Laboratorio de Comunicaciones Digitales — Punto 2: Modulaciones Analógicas, Digitales y Análisis Espectral de Señal de Voz
+# Laboratorio de Comunicaciones Digitales — Punto 2 (Dashboard Web Interactivo)
 
-Este repositorio contiene la implementación integral, simulación matemática, explorador interactivo y análisis de señales correspondiente al **Punto 2 del Laboratorio de Comunicaciones Digitales**.
+Aplicación web local interactiva para el análisis, modulación y síntesis de señales de voz correspondiente al **Punto 2 del Laboratorio de Comunicaciones Digitales**.
 
-El laboratorio aborda el procesamiento de señales de audio de voz humana, su acondicionamiento espectral mediante filtrado pasabanda, modulación en alta frecuencia (1 MHz), comparación simultánea entre modulaciones analógicas y digitales en los dominios del tiempo y la frecuencia, y la descomposición/reconstrucción armónica utilizando la Transformada Rápida de Fourier (FFT).
+Está diseñada en modo demostración (audio congelado con selector de instante y recálculo inmediato al mover parámetros), con reproducción de audio procesado en cada pestaña, tema gris oscuro con tipografía Roboto y curvas codificadas por color según cada parámetro.
 
 ---
 
 ## Estructura del Repositorio
 
-| Archivo | Descripción |
-|---|---|
-| [`dsp_engine.py`](dsp_engine.py) | Motor modular de procesamiento digital de señales (DSP): filtrado Butterworth, modulaciones AM/FM/PM/ASK/FSK/PSK y transformadas FFT. |
-| [`punto_2.py`](punto_2.py) | Script principal de simulación y generación de figuras de alta resolución, compatible con entornos CLI locales y Google Colab / Jupyter. |
-| [`app.py`](app.py) | Aplicación gráfica interactiva en tiempo real (GUI flotante en CustomTkinter) con soporte de grabación (3s), reproducción y análisis espectral. |
-| [`run.sh`](run.sh) | Launcher ejecutable en Bash que activa el entorno virtual y lanza la GUI interactiva. |
-| [`Prueba.wav`](Prueba.wav) | Archivo de audio de voz de entrada (mono/estéreo normalizado, 3 segundos a 44.1 kHz). |
-| [`generar_informe_sena.py`](generar_informe_sena.py) | Generador automatizado de informe técnico en PDF bajo lineamientos APA 7 utilizando ReportLab. |
-| [`informe_carlosama.typ`](informe_carlosama.typ) | Fuente en Typst para compilación de informes técnicos de alta tipografía. |
-| [`requirements.txt`](requirements.txt) | Especificación exacta de dependencias del entorno de Python. |
-| [`.gitignore`](.gitignore) | Reglas de exclusión de Git para entornos virtuales, cachés y archivos de audio intermedios. |
+```text
+Com_Digitales/
+├── dsp_engine.py              # Motor modular de procesamiento digital de señales (DSP)
+├── web_server.py              # Servidor FastAPI (análisis, grabación 5s y endpoints de audio)
+├── run_web.sh                 # Launcher en Bash para iniciar el servidor web local
+├── requirements.txt           # Dependencias de Python
+├── assets/
+│   └── audio/
+│       └── Prueba.wav         # Audio de voz de referencia (44.1 kHz)
+├── docs/
+│   └── screenshots/           # Capturas de las 4 ventanas de la interfaz web
+│       ├── web_tab1_am.png
+│       ├── web_tab2_analogicas.png
+│       ├── web_tab3_digitales.png
+│       └── web_tab4_armonicos.png
+└── web/
+    ├── index.html             # Estructura de las 4 pestañas y panel explicativo
+    ├── styles.css             # Tema plano gris oscuro, blancos y swatches de parámetros
+    └── app.js                 # Gráficas Canvas 2D, controles y reproducción de audio
+```
 
 ---
 
-## Fundamentos Teóricos y Resultados Visuales
+## Controles Generales de Demostración
 
-### 1. Filtrado Pasabanda y Modulación AM a 1 MHz
-
-- **Acondicionamiento de Voz:** Se aplica un filtro pasabanda Butterworth de orden 4 con frecuencias de corte entre $300\text{ Hz}$ y $10\text{ kHz}$ (con énfasis en la banda telefónica estándar de $300\text{ Hz} - 4\text{ kHz}$).
-- **Sobre-muestreo para Portadora de RF:** Para modular una portadora de $f_c = 1\text{ MHz}$ sin aliasing y cumpliendo el criterio de Nyquist-Shannon ($f_s \ge 2 f_{max}$), la señal moduladora de voz se interpola a una tasa de muestreo de $f_{s,\text{rf}} = 20\text{ MHz}$ (20 muestras por ciclo de portadora).
-- **Ecuación de Modulación AM:**
-  $$s_{\text{AM}}(t) = [1 + m \cdot m(t)] \cdot A_c \cos(2\pi f_c t)$$
-  donde $m = 0.8$ es el índice de modulación para evitar sobremodulación ($m \le 1.0$).
-
-![Modulación AM a 1 MHz](fig1_am_1mhz.png)
-
-*Figura 1: (Superior) Señal de voz filtrada en el dominio del tiempo. (Medio) Detalle de la portadora pura sinusoidal de 1.0 MHz en una ventana de 5 µs. (Inferior) Señal modulada en amplitud con envolventes superior e inferior delimitando la variación de amplitud.*
+- **Fuentes de audio**: Permite usar `Prueba.wav`, cargar cualquier archivo `.wav` o grabar **5 segundos** desde el micrófono (`Grabar 5s`).
+- **Selector de instante**: La gráfica superior muestra la grabación completa con un cursor vertical y un slider (`0% – 100%`) para fijar la ventana de `60 ms` sobre la sílaba o tramo que se desea explicar, además del botón **Escuchar instante (0.5 s)**.
+- **Parámetros codificados por color**: Cada control lateral (`f_low`, `f_high`, `m`, `k_f`, `k_p`, `f_c`) tiene un indicador de color vinculado a su curva en las gráficas y se atenúa automáticamente cuando no aplica a la pestaña activa.
+- **Panel "¿Qué está pasando?"**: Actualiza en vivo la explicación física, la ecuación activa y el ancho de banda estimado.
 
 ---
 
-### 2. Comparativa en el Dominio del Tiempo (Analógicas vs. Digitales)
+## Las 4 Ventanas del Laboratorio
 
-Se compara el comportamiento temporal de una ventana crítica de voz ($20\text{ ms}$) contra modulaciones de portadora a $10\text{ kHz}$:
+### 1. Voz & AM (1 MHz)
+- **Cómo funciona**: Aplica un filtro pasabanda Butterworth de orden 4 (`f_low` – `f_high`) sobre la ventana seleccionada, calcula su espectro FFT (`0 – 5 kHz`), genera la portadora RF de `1.0 MHz` (`5 µs`) y la señal AM modulada con índice `m` (`2 ms`).
+- **Qué se puede observar y escuchar**: Comparar la señal cruda (gris) frente a la voz filtrada (verde), verificar la aparición de **sobremodulación** cuando $m > 1.0$ (inversión de la envolvente blanca punteada) y oír el recorte real del filtro con **Escuchar voz filtrada**.
 
-- **Analógicas:**
-  - **AM ($m=0.8$):** La envolvente sigue la forma exacta de la señal moduladora $m(t)$.
-  - **FM ($k_f = 4\text{ kHz}$):** La frecuencia instantánea varía en proporción directa a la amplitud de la voz.
-  - **PM ($k_p = 2.0\text{ rad}$):** La fase instantánea se desfasa según la amplitud instantánea de $m(t)$.
-- **Digitales:**
-  - **PCM / Bits:** Señal de voz cuantizada y binarizada en pulsos lógicos rectangulares.
-  - **ASK (OOK):** Conmutación de amplitud (portadora presente para bit 1, ausencia para bit 0).
-  - **FSK:** Conmutación de frecuencia ($10\text{ kHz}$ para bit 1, $5\text{ kHz}$ para bit 0).
-  - **PSK (BPSK):** Inversión de fase de $180^\circ$ ($\pi\text{ rad}$) en cada transición de bit.
-
-![Comparativa en el Dominio del Tiempo](fig2_modulaciones_comparativa.png)
-
-*Figura 2: Comparativa paralela en el tiempo de la señal moduladora analógica y el tren de bits PCM frente a las seis modulaciones fundamentales.*
+![Ventana 1 - Voz y AM](docs/screenshots/web_tab1_am.png)
 
 ---
 
-### 3. Comparativa en el Dominio de la Frecuencia (Espectros FFT)
+### 2. Modulaciones Analógicas (AM / FM / PM)
+- **Cómo funciona**: Toma una ventana de `20 ms` remuestreada a `200 kHz` y calcula simultáneamente AM ($m$), FM ($k_f$) y PM ($k_p$) alrededor de la portadora visual `f_c`, junto con sus espectros FFT (`0 – 22 kHz`) y el ancho de banda estimado por la regla de Carson.
+- **Qué se puede observar y escuchar**: En AM (rosa) la envolvente sigue la amplitud de la voz; en FM (turquesa) cambia la densidad de ciclos manteniendo amplitud constante y ensanchando el espectro al subir `k_f`; en PM (violeta) los saltos de fase siguen la amplitud instantánea. El botón **Escuchar demodulada** simula un detector de envolvente $|1 + m \cdot m(t)|$, permitiendo escuchar la distorsión cuando $m > 1.0$.
 
-La densidad espectral de magnitud de cada modulación revela la distribución del ancho de banda y la dispersión energética:
-
-- **AM:** Portadora discreta centrada en $10\text{ kHz}$ más dos bandas laterales simétricas que replican el espectro de la voz en banda base. Ancho de banda: $B_{\text{AM}} = 2 B_m$.
-- **FM:** Ensanchamiento de banda según la regla de Carson: $B_{\text{FM}} = 2(\Delta f + f_m)$, generando múltiples pares de bandas laterales de Bessel.
-- **PM:** Dispersión espectral similar a FM angular, dependiente del ancho de banda de la derivada de la fase.
-- **ASK:** Convolución del pulso rectangular con la portadora, resultando en una función sinc centrada en $10\text{ kHz}$.
-- **FSK:** Dos picos dominantes de tipo sinc centrados en las dos frecuencias de señalización ($5\text{ kHz}$ y $10\text{ kHz}$).
-- **PSK:** Espectro continuo tipo sinc centrado en $10\text{ kHz}$ sin portadora residual aislada de DC en el centro cuando la probabilidad de bits es equiprobable.
-
-![Comparativa en el Dominio de la Frecuencia](fig2_espectros_modulaciones.png)
-
-*Figura 3: Espectro de magnitud normalizado para las señales en banda base y cada uno de los esquemas modulados.*
+![Ventana 2 - Modulaciones Analógicas](docs/screenshots/web_tab2_analogicas.png)
 
 ---
 
-### 4. Análisis Espectral (FFT) y Síntesis Selectiva de Armónicos
+### 3. Modulaciones Digitales (ASK / FSK / PSK)
+- **Cómo funciona**: Cuantiza la ventana de voz en una trama PCM de **16 bits** (amarillo punteado) y modula la portadora visual `f_c` en amplitud (**ASK** naranja), frecuencia (**FSK** verde) y fase (**BPSK** magenta).
+- **Qué hace `Portadora vis. (f_c)` en esta ventana**:
+  - En **ASK** y **PSK**: fija la frecuencia central de la portadora (desplaza su lóbulo sinc en el espectro y modifica cuántos ciclos entran por bit en la gráfica temporal).
+  - En **FSK**: define las dos frecuencias de señalización: $f_1 = f_c$ (bit `1`) y $f_0 = f_c / 2$ (bit `0`), por lo que al mover `f_c` los dos picos espectrales se desplazan y cambia su separación ($\Delta f = f_c / 2$).
+- **Qué se puede observar y escuchar**: Conmutación encendido/apagado en ASK, cambio de frecuencia en FSK, inversión de fase de $180^\circ$ en PSK y el ruido de cuantización al pulsar **Escuchar PCM (4 bits)**.
 
-Mediante la Transformada Rápida de Fourier (FFT) y algoritmos de detección de picos (`find_peaks`), se identifican los armónicos fundamentales de mayor energía que componen el timbre de la voz:
+![Ventana 3 - Modulaciones Digitales](docs/screenshots/web_tab3_digitales.png)
 
-- Extracción de componentes sinusoidales individuales: $s_k(t) = A_k \cos(2\pi f_k t + \phi_k)$.
-- Reconstrucción acumulativa por síntesis aditiva de Fourier para evaluar inteligibilidad y correlación acústica.
+---
 
-![Análisis Espectral y Armónicos](fig3_espectro_armonicos.png)
+### 4. Armónicos & Síntesis de Fourier
+- **Cómo funciona**: Calcula la FFT sobre la grabación filtrada, detecta los `N` picos armónicos principales (`1` a `50` mediante `Armónicos (N)`), los marca sobre el espectro amarillo y reconstruye la señal por síntesis aditiva tomando una banda `Ancho pico` (`5` a `150 Hz`) alrededor de cada pico, con retardo opcional sobre los armónicos pares.
+- **Qué se puede observar y escuchar**: Con pocos armónicos y `Ancho pico = 10 Hz` se escucha un timbre metálico/estacionario (se pierden consonantes y formantes); al aumentar `N` (ej. `30–50`) y ensanchar `Ancho pico` (`60–100 Hz`), la onda sintetizada (verde) se aproxima a la original (gris) y la voz recupera inteligibilidad al pulsar **Reproducir síntesis**.
 
-### 5. Interfaz Gráfica Interactiva (Laboratorio Flotante - CustomTkinter)
-
-El proyecto incluye un entorno interactivo en tiempo real ([`app.py`](app.py) / [`run.sh`](run.sh)) desarrollado sobre CustomTkinter con capacidades avanzadas de laboratorio:
-- **Modo Flotante:** Opción *Always-on-Top* para operar en paralelo con guías de laboratorio o editores.
-- **Grabación y Carga de Audio:** Captura en vivo de 3 segundos mediante `sounddevice` o importación de pistas `.wav`.
-- **Explorador Interactivo de Armónicos:** Permite activar/desactivar armónicos detectados, aplicar retardos temporales ajustables (ej. 3.0 ms) y reproducir la señal sintetizada al instante.
-- **Visualizador Espectral Multimodulación:** Inspección interactiva de formas de onda y densidades espectrales para AM, FM, PM, ASK, FSK y PSK.
-
-![Interfaz - Modulación AM](gui_app_preview.png)
-
-*Figura 5: Panel de filtrado pasabanda y modulación de alta frecuencia a 1 MHz.*
-
-![Interfaz - Síntesis de Armónicos](gui_app_armonicos.png)
-
-*Figura 6: Explorador y sintetizador interactivo de armónicos con controles de retardo temporal y reproducción de audio.*
-
-![Interfaz - Modulaciones Analógicas](gui_app_analogicas.png)
-
-*Figura 7: Comparativa interactiva de señales moduladoras y espectros para modulación angular y de amplitud.*
-
-![Interfaz - Modulaciones Digitales](gui_app_digitales.png)
-
-*Figura 8: Comparativa interactiva de tren de bits PCM y modulaciones por desplazamiento (ASK, FSK, PSK).*
+![Ventana 4 - Armónicos y Síntesis](docs/screenshots/web_tab4_armonicos.png)
 
 ---
 
@@ -114,38 +81,21 @@ El proyecto incluye un entorno interactivo en tiempo real ([`app.py`](app.py) / 
 
 ### Prerrequisitos
 - Python 3.10 o superior
-- Linux / macOS / Windows con librerías de audio de sistema (`libportaudio2` o equivalente para Tkinter/sounddevice)
+- Librerías de audio del sistema (`portaudio` / `libportaudio2` para `sounddevice`)
 
-### Configuración del Entorno
+### Configuración del entorno
 ```bash
-# Clonar el repositorio
-git clone https://github.com/JairT20/IOT.git
-cd IOT
+git clone https://github.com/JairT20/Com_Digitales.git
+cd Com_Digitales
 
-# Crear y activar entorno virtual
 python3 -m venv .venv
 source .venv/bin/activate
-
-# Instalar dependencias exactas
 pip install -r requirements.txt
 ```
 
-### Ejecutar Simulación Completa (Generación de Gráficas y Audios)
+### Iniciar el dashboard web
 ```bash
-python punto_2.py
+chmod +x run_web.sh
+./run_web.sh
 ```
-Este comando generará:
-- Las figuras en alta resolución: `fig1_am_1mhz.png`, `fig2_modulaciones_comparativa.png`, `fig2_espectros_modulaciones.png` y `fig3_espectro_armonicos.png`.
-- Las pistas de audio aisladas por armónicos: `armonico_1.wav`, `armonico_3.wav`, `armonico_5.wav`, `armonicos_combinados_1_3_5.wav` y `voz_10_armonicos.wav`.
-
-### Ejecutar GUI Interactivas (Laboratorio Flotante)
-```bash
-./run.sh
-# O directamente:
-python app.py
-```
-
-### Generación de Informe en PDF (APA 7)
-```bash
-python generar_informe_sena.py
-```
+Luego abrir en el navegador: `http://127.0.0.1:8000`
