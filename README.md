@@ -23,6 +23,8 @@ Com_Digitales/
 │       ├── web_tab2_analogicas.png
 │       ├── web_tab3_digitales.png
 │       └── web_tab4_armonicos.png
+├── notebooks/
+│   └── Laboratorio_Com_Digitales_Punto_2.ipynb  # Cuaderno interactivo paso a paso para Google Colab
 └── web/
     ├── index.html             # Estructura de las 4 pestañas y panel explicativo
     ├── styles.css             # Tema plano gris oscuro, blancos y swatches de parámetros
@@ -99,3 +101,8 @@ chmod +x run_web.sh
 ./run_web.sh
 ```
 Luego abrir en el navegador: `http://127.0.0.1:8000`
+
+### Ejecutar en Google Colab (Paso a Paso)
+Podés abrir el cuaderno interactivo directamente en Google Colab (incluye grabación de 5 segundos desde el navegador, selector de instante, sliders `ipywidgets` y audio en cada paso):
+
+- [Abrir `Laboratorio_Com_Digitales_Punto_2.ipynb` en Google Colab](https://colab.research.google.com/github/JairT20/Com_Digitales/blob/laboratorios/notebooks/Laboratorio_Com_Digitales_Punto_2.ipynb)
