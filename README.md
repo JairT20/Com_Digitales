@@ -1,5 +1,7 @@
 # Laboratorio de Comunicaciones Digitales — Punto 2 (Dashboard Web Interactivo)
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/JairT20/Com_Digitales/blob/laboratorios/notebooks/Laboratorio_Com_Digitales_Punto_2.ipynb)
+
 Aplicación web local interactiva para el análisis, modulación y síntesis de señales de voz correspondiente al **Punto 2 del Laboratorio de Comunicaciones Digitales**.
 
 Está diseñada en modo demostración (audio congelado con selector de instante y recálculo inmediato al mover parámetros), con reproducción de audio procesado en cada pestaña, tema gris oscuro con tipografía Roboto y curvas codificadas por color según cada parámetro.
@@ -87,7 +89,7 @@ Com_Digitales/
 
 ### Configuración del entorno
 ```bash
-git clone https://github.com/JairT20/Com_Digitales.git
+git clone -b laboratorios https://github.com/JairT20/Com_Digitales.git
 cd Com_Digitales
 
 python3 -m venv .venv
@@ -102,7 +104,14 @@ chmod +x run_web.sh
 ```
 Luego abrir en el navegador: `http://127.0.0.1:8000`
 
-### Ejecutar en Google Colab (Paso a Paso)
-Podés abrir el cuaderno interactivo directamente en Google Colab (incluye grabación de 5 segundos desde el navegador, selector de instante, sliders `ipywidgets` y audio en cada paso):
+### Ejecutar en Google Colab (Paso a Paso, sin instalar nada)
+Puedes abrir y ejecutar el cuaderno interactivo directamente en Google Colab desde cualquier navegador:
 
-- [Abrir `Laboratorio_Com_Digitales_Punto_2.ipynb` en Google Colab](https://colab.research.google.com/github/JairT20/Com_Digitales/blob/laboratorios/notebooks/Laboratorio_Com_Digitales_Punto_2.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/JairT20/Com_Digitales/blob/laboratorios/notebooks/Laboratorio_Com_Digitales_Punto_2.ipynb)
+
+- Enlace directo: https://colab.research.google.com/github/JairT20/Com_Digitales/blob/laboratorios/notebooks/Laboratorio_Com_Digitales_Punto_2.ipynb
+- **Pasos**:
+  1. Abre el enlace e inicia sesión con tu cuenta de Google.
+  2. Ejecuta las celdas en orden desde el **Paso 0** (clona el repositorio automáticamente).
+  3. En el **Paso 1**, usa **Grabar 5 segundos (Micrófono)** (Opción A) o sube tu archivo `.wav`/`.mp3`/`.m4a`/`.ogg` con **Subir audio** (Opción B).
+  4. Si deseas conservar una copia editable, selecciona **Archivo → Guardar una copia en Drive**.
