@@ -1,16 +1,18 @@
 (() => {
   const params = {
+    mode: "AM",
     f_low: 300,
     f_high: 10000,
     m_am: 0.8,
     kf: 4000,
     kp: 2.0,
+    noise: 0.0,
     fc_vis: 10000,
-    zoom_ms: 3.0,
+    pm_err: 0,
     pos_pct: 50.0,
   };
 
-  let activeTab = "am";
+  let activeTab = "tx";
   let latestFrame = null;
   let harmData = null;
   let pendingFetch = false;
@@ -18,8 +20,14 @@
 
   const $ = (id) => document.getElementById(id);
 
+  const MOD_COLORS = {
+    AM: "#fb7185",
+    FM: "#2dd4bf",
+    PM: "#c084fc",
+  };
+
   // ---------------------------------------------------------------------------
-  // Canvas Flat Plotter (Dark Gray Grid + Crisp White / Gray Curves)
+  // Canvas Flat Plotter (Dark Gray Grid + Color-Coded Curves)
   // ---------------------------------------------------------------------------
   function drawSeries(canvasId, seriesList, options = {}) {
     const canvas = $(canvasId);
@@ -38,11 +46,9 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Flat dark background
     ctx.fillStyle = "#141414";
     ctx.fillRect(0, 0, w, h);
 
-    // Flat basic grid texture
     ctx.strokeStyle = "#242424";
     ctx.lineWidth = 1;
     const cols = options.gridCols || 8;
@@ -70,8 +76,8 @@
       ctx.stroke();
     }
 
-    let yMin = options.yMin !== undefined ? options.yMin : -1.1;
-    let yMax = options.yMax !== undefined ? options.yMax : 1.1;
+    const yMin = options.yMin !== undefined ? options.yMin : -1.1;
+    const yMax = options.yMax !== undefined ? options.yMax : 1.1;
 
     const padX = 8;
     const padY = 8;
@@ -130,6 +136,25 @@
     }
   }
 
+  function playAudioUrl(url) {
+    const audioEl = $("voice-audio");
+    audioEl.src = url;
+    audioEl.play();
+  }
+
+  function updateSidebarFocus() {
+    const mode = params.mode;
+    $("grp-mam").classList.toggle("hidden", mode !== "AM");
+    $("grp-kf").classList.toggle("hidden", mode !== "FM");
+    $("grp-kp").classList.toggle("hidden", mode !== "PM");
+    $("grp-pm-err").classList.toggle("hidden", mode !== "PM");
+
+    document.querySelectorAll(".control-group[data-tabs]").forEach((group) => {
+      const allowed = group.dataset.tabs.split(",");
+      group.classList.toggle("dimmed", !allowed.includes(activeTab));
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Dynamic Explanation Panel
   // ---------------------------------------------------------------------------
@@ -138,78 +163,76 @@
     const bodyEl = $("exp-body");
     const formEl = $("exp-formula");
     const bwEl = $("exp-bw");
+    const mode = params.mode;
 
-    if (activeTab === "am") {
-      titleEl.textContent = "Filtrado Pasabanda y Modulación AM (1 MHz)";
-      if (meta && meta.overmodulated) {
+    if (activeTab === "tx") {
+      titleEl.textContent = `Transmisor ${mode} y Canal AWGN (σ = ${params.noise.toFixed(2)})`;
+      if (mode === "AM") {
         bodyEl.textContent =
-          "ATENCIÓN: Con m > 1.0 ocurre sobremodulación. La envolvente se invierte y cruza por cero, generando distorsión en la detección de envolvente.";
+          meta && meta.overmodulated
+            ? "SOBREMODULACIÓN (m > 1.0): la envolvente cruza por cero e invierte la fase, generando distorsión al demodular."
+            : "El pasabanda aísla la voz; AM modula la amplitud de la portadora y suma ruido AWGN del canal.";
+        formEl.textContent = `s(t) = [1 + ${params.m_am.toFixed(2)}·m(t)]·cos(ω_c t) + n(t)`;
+        bwEl.textContent = `B_AM ≈ ${meta ? meta.bw_am_hz : 2 * params.f_high} Hz`;
+      } else if (mode === "FM") {
+        bodyEl.textContent =
+          "FM mantiene amplitud constante y varía la frecuencia instantánea según la integral de la voz, resistiendo mejor el ruido AWGN.";
+        formEl.textContent = `s(t) = cos(ω_c t + 2π·${params.kf}·∫m(τ)dτ) + n(t)`;
+        bwEl.textContent = `Carson: B ≈ ${meta ? meta.bw_fm_carson_hz : 2 * (params.kf + 5000)} Hz`;
       } else {
         bodyEl.textContent =
-          "El filtro Butterworth de orden 4 aísla la voz entre f_low y f_high. Con m ≤ 1.0, la envolvente de la portadora RF sigue fielmente a la voz sin inversión de fase.";
+          "PM mantiene amplitud constante y varía directamente la fase de la portadora según la amplitud de la voz.";
+        formEl.textContent = `s(t) = cos(ω_c t + ${params.kp.toFixed(2)}·m(t)) + n(t)`;
+        bwEl.textContent = `B_voz = ${(params.f_high - params.f_low).toFixed(0)} Hz`;
       }
-      formEl.textContent = `s_AM(t) = [1 + ${params.m_am.toFixed(2)} · m(t)] · cos(2π · 1 MHz · t)`;
-      bwEl.textContent = `B_voz = ${(params.f_high - params.f_low).toFixed(0)} Hz | B_AM ≈ ${meta ? meta.bw_am_hz : 2 * params.f_high} Hz`;
-    } else if (activeTab === "analog") {
-      titleEl.textContent = "Comparativa Analógica: AM vs. FM vs. PM";
+    } else if (activeTab === "rx") {
+      titleEl.textContent = `Receptor ${mode} y Recuperación de Voz`;
+      if (mode === "AM") {
+        bodyEl.textContent =
+          "El detector de envolvente recupera |1 + m·m(t)|. El ruido de amplitud σ y la sobremodulación (m > 1) degradan la señal recuperada.";
+        formEl.textContent = `r_demod(t) = |Hilbert(s_RX(t))| - 1`;
+        bwEl.textContent = `B_AM ≈ ${meta ? meta.bw_am_hz : 2 * params.f_high} Hz`;
+      } else if (mode === "FM") {
+        bodyEl.textContent =
+          "El discriminador extrae la derivada de la fase instantánea, eliminando variaciones de amplitud producidas por el ruido.";
+        formEl.textContent = `r_demod(t) ∝ d/dt[∠Hilbert(s_RX(t))]`;
+        bwEl.textContent = `Carson: B ≈ ${meta ? meta.bw_fm_carson_hz : 2 * (params.kf + 5000)} Hz`;
+      } else {
+        bodyEl.textContent =
+          "PM exige demodulación coherente (PLL). Si movés Fase Rx PM (°) lejos de 0°, la fase se envuelve en ±180° y distorsiona.";
+        formEl.textContent = `r_demod(t) = ∠(Hilbert(s_RX)·e^{-j(ω_c t + ${params.pm_err}°)})`;
+        bwEl.textContent = `Error fase Rx = ${params.pm_err}°`;
+      }
+    } else {
+      titleEl.textContent = "Análisis FFT y Reconstrucción por Armónicos (0 – 10)";
       bodyEl.textContent =
-        "AM varía la amplitud; FM varía la frecuencia según la integral de la voz (mayor inmunidad al ruido); PM varía la fase directamente con la amplitud instantánea.";
-      formEl.textContent = `FM: Δf = ${params.kf} Hz | PM: kp = ${params.kp.toFixed(2)} rad | fc = ${(params.fc_vis / 1000).toFixed(1)} kHz`;
-      bwEl.textContent = `Carson FM: B ≈ ${meta ? meta.bw_fm_carson_hz : 2 * (params.kf + 5000)} Hz`;
-    } else if (activeTab === "digital") {
-      titleEl.textContent = "Modulaciones Digitales sobre Trama PCM";
-      bodyEl.textContent =
-        "La ventana de voz se cuantiza en 16 bits PCM. ASK enciende/apaga la portadora; FSK alterna entre f_c y f_c/2; BPSK invierte 180° la fase en cada cambio de bit.";
-      formEl.textContent = `ASK: d(t)cos(ωt) | FSK: f1=${(params.fc_vis / 1000).toFixed(1)}kHz, f0=${(params.fc_vis / 2000).toFixed(1)}kHz | PSK: ±cos(ωt)`;
-      bwEl.textContent = `Rb = ${meta ? meta.rb_bps : 800} bps | B_min ≈ ${meta ? meta.rb_bps * 2 : 1600} Hz`;
-    } else if (activeTab === "harmonics") {
-      titleEl.textContent = "Análisis FFT y Síntesis Aditiva de Fourier";
-      bodyEl.textContent =
-        "La FFT descompone la voz en sus 10 armónicos principales. Al activar subconjuntos y aplicar retardo a los pares, podés escuchar cómo cambia el timbre y la fase.";
+        "Con N=5 o N=10 y Ancho=10 Hz el sonido es metálico porque solo captura resonancias estacionarias; compará Original vs. Recuperada.";
       formEl.textContent = "s_rec(t) = Σ A_k · cos(2π f_k t + φ_k - ω_k τ)";
-      bwEl.textContent = `Top 10 picos en [0 – 5000 Hz]`;
+      bwEl.textContent = `Rango Lab 2: 0 a 10 armónicos`;
     }
   }
 
-  function playAudioUrl(url) {
-    const audioEl = $("voice-audio");
-    audioEl.src = url;
-    audioEl.play();
-  }
-
-  function updateSidebarFocus() {
-    document.querySelectorAll(".control-group[data-tabs]").forEach((group) => {
-      const allowed = group.dataset.tabs.split(",");
-      if (allowed.includes(activeTab)) {
-        group.classList.remove("dimmed");
-      } else {
-        group.classList.add("dimmed");
-      }
-    });
-  }
-
   // ---------------------------------------------------------------------------
-  // Render Frozen Demo Frame
+  // Render Analysis Frame
   // ---------------------------------------------------------------------------
   function renderFrame(frame) {
     latestFrame = frame;
-    const { meta, overview, voice, rf_am, modulations } = frame;
+    const { meta, overview, voice, tx, rx } = frame;
+    const modCol = MOD_COLORS[meta.mode] || "#ffffff";
 
     $("stat-source").textContent = meta.source;
+    $("stat-mode").textContent = meta.mode;
     $("stat-pos").textContent = `${meta.pos_s.toFixed(2)} s / ${meta.duration_s.toFixed(2)} s`;
     $("stat-rms").textContent = meta.rms.toFixed(4);
     $("stat-peak").textContent = `${meta.peak_hz.toFixed(0)} Hz`;
     $("stat-bw-voice").textContent = `${meta.bw_voice_hz.toFixed(0)} Hz`;
     $("lbl-filtered-range").textContent = `Pasabanda activo: ${params.f_low} Hz – ${params.f_high} Hz`;
-    $("lbl-am-demod").textContent = meta.overmodulated
-      ? `Detección de envolvente |1 + m·m(t)| (m = ${params.m_am.toFixed(2)} — DISTORSIÓN)`
-      : `Detección de envolvente |1 + m·m(t)| (m = ${params.m_am.toFixed(2)})`;
+    $("lbl-rx-info").textContent =
+      meta.mode === "PM"
+        ? `Receptor PM | Ruido σ = ${params.noise.toFixed(2)} | Fase Rx = ${params.pm_err}°`
+        : `Receptor ${meta.mode} | Ruido σ = ${params.noise.toFixed(2)}`;
 
-    if (meta.overmodulated) {
-      $("badge-overmod").classList.remove("hidden");
-    } else {
-      $("badge-overmod").classList.add("hidden");
-    }
+    $("badge-overmod").classList.toggle("hidden", !meta.overmodulated);
 
     drawSeries(
       "cv-overview",
@@ -219,7 +242,7 @@
 
     updateExplanation(meta);
 
-    if (activeTab === "am") {
+    if (activeTab === "tx") {
       drawSeries("cv-voice-time", [
         { data: voice.raw, color: "#8e8e93", width: 1.0 },
         { data: voice.filt, color: "#4ade80", width: 1.6 },
@@ -230,70 +253,30 @@
       ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 5 kHz" });
 
       drawSeries("cv-rf-carrier", [
-        { data: rf_am.carrier_5us, color: "#f59e0b", width: 1.6 },
+        { data: tx.carrier_5us, color: "#f59e0b", width: 1.6 },
       ], { xLabel: "5 µs" });
 
-      const envMax = Math.max(1.2, 1.0 + params.m_am + 0.15);
-      drawSeries("cv-rf-am", [
-        { data: rf_am.signal, color: "#fb7185", width: 1.0 },
-        { data: rf_am.env_sup, color: "#ffffff", width: 1.5, dashed: true },
-        { data: rf_am.env_inf, color: "#ffffff", width: 1.5, dashed: true },
-      ], { yMin: -envMax, yMax: envMax, xLabel: "2 ms" });
-    } else if (activeTab === "analog") {
-      const envMax = Math.max(1.2, 1.0 + params.m_am + 0.15);
-      drawSeries("cv-am-time", [
-        { data: modulations.s_am, color: "#fb7185", width: 1.4 },
-        { data: modulations.m_t, color: "#4ade80", width: 1.2, dashed: true },
-      ], { yMin: -envMax, yMax: envMax, xLabel: `${params.zoom_ms} ms` });
+      $("tx-mod-title").textContent = `TX ${meta.mode} + Canal (σ = ${params.noise.toFixed(2)} · 20 ms)`;
+      $("tx-mod-dot").style.backgroundColor = modCol;
 
-      drawSeries("cv-am-fft", [
-        { data: modulations.p_am, color: "#fb7185", width: 1.6 },
+      const txSeries = [{ data: tx.signal, color: modCol, width: 1.1 }];
+      if (tx.env_sup && tx.env_sup.length > 0) {
+        txSeries.push({ data: tx.env_sup, color: "#ffffff", width: 1.5, dashed: true });
+        txSeries.push({ data: tx.env_inf, color: "#ffffff", width: 1.5, dashed: true });
+      }
+      const envMax = meta.mode === "AM" ? Math.max(1.25, 1.0 + params.m_am + params.noise + 0.15) : Math.max(1.2, 1.0 + params.noise + 0.15);
+      drawSeries("cv-tx-mod", txSeries, { yMin: -envMax, yMax: envMax, xLabel: "20 ms" });
+    } else if (activeTab === "rx") {
+      $("rx-spec-title").textContent = `Espectro FFT Recibido (${meta.mode} · f_c = ${(params.fc_vis / 1000).toFixed(1)} kHz)`;
+      drawSeries("cv-rx-fft", [
+        { data: rx.fft_mag, color: modCol, width: 1.6 },
       ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 22 kHz" });
 
-      drawSeries("cv-fm-time", [
-        { data: modulations.s_fm, color: "#2dd4bf", width: 1.4 },
-      ], { xLabel: `${params.zoom_ms} ms` });
-
-      drawSeries("cv-fm-fft", [
-        { data: modulations.p_fm, color: "#2dd4bf", width: 1.6 },
-      ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 22 kHz" });
-
-      drawSeries("cv-pm-time", [
-        { data: modulations.s_pm, color: "#c084fc", width: 1.4 },
-      ], { xLabel: `${params.zoom_ms} ms` });
-
-      drawSeries("cv-pm-fft", [
-        { data: modulations.p_pm, color: "#c084fc", width: 1.6 },
-      ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 22 kHz" });
-    } else if (activeTab === "digital") {
-      $("digital-bits").textContent = meta.bits;
-
-      drawSeries("cv-ask-time", [
-        { data: modulations.bits, color: "#facc15", width: 1.2, dashed: true },
-        { data: modulations.s_ask, color: "#fb923c", width: 1.4 },
-      ], { xLabel: `${params.zoom_ms} ms` });
-
-      drawSeries("cv-ask-fft", [
-        { data: modulations.p_ask, color: "#fb923c", width: 1.6 },
-      ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 22 kHz" });
-
-      drawSeries("cv-fsk-time", [
-        { data: modulations.bits, color: "#facc15", width: 1.2, dashed: true },
-        { data: modulations.s_fsk, color: "#4ade80", width: 1.4 },
-      ], { xLabel: `${params.zoom_ms} ms` });
-
-      drawSeries("cv-fsk-fft", [
-        { data: modulations.p_fsk, color: "#4ade80", width: 1.6 },
-      ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 22 kHz" });
-
-      drawSeries("cv-psk-time", [
-        { data: modulations.bits, color: "#facc15", width: 1.2, dashed: true },
-        { data: modulations.s_psk, color: "#e879f9", width: 1.4 },
-      ], { xLabel: `${params.zoom_ms} ms` });
-
-      drawSeries("cv-psk-fft", [
-        { data: modulations.p_psk, color: "#e879f9", width: 1.6 },
-      ], { unipolar: true, yMin: 0, yMax: 1.08, xLabel: "0 - 22 kHz" });
+      $("rx-rec-title").textContent = `Voz Recuperada (${meta.mode} · Ruido σ = ${params.noise.toFixed(2)})`;
+      drawSeries("cv-rx-rec", [
+        { data: rx.orig_60, color: "#8e8e93", width: 1.0 },
+        { data: rx.rec_60, color: "#4ade80", width: 1.5 },
+      ], { xLabel: "60 ms" });
     }
   }
 
@@ -321,16 +304,23 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Sliders Binding
+  // Controls Binding
   // ---------------------------------------------------------------------------
+  $("sel-mod").addEventListener("change", (e) => {
+    params.mode = e.target.value;
+    updateSidebarFocus();
+    requestAnalysis();
+  });
+
   const sliders = [
     ["sl-flow", "val-flow", "f_low", (v) => `${v} Hz`],
     ["sl-fhigh", "val-fhigh", "f_high", (v) => `${v} Hz`],
     ["sl-mam", "val-mam", "m_am", (v) => Number(v).toFixed(2)],
     ["sl-kf", "val-kf", "kf", (v) => `${v} Hz`],
     ["sl-kp", "val-kp", "kp", (v) => `${Number(v).toFixed(2)} rad`],
+    ["sl-noise", "val-noise", "noise", (v) => Number(v).toFixed(2)],
     ["sl-fc", "val-fc", "fc_vis", (v) => `${(Number(v) / 1000).toFixed(1)} kHz`],
-    ["sl-zoom", "val-zoom", "zoom_ms", (v) => `${Number(v).toFixed(1)} ms`],
+    ["sl-pm-err", "val-pm-err", "pm_err", (v) => `${v}°`],
     ["sl-pos", "val-pos-pct", "pos_pct", (v) => `${Number(v).toFixed(0)}%`],
   ];
 
@@ -349,7 +339,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Tabs & Source Controls
+  // Tabs & Audio Controls
   // ---------------------------------------------------------------------------
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -429,16 +419,23 @@
     playAudioUrl(`/api/audio/filtered?f_low=${params.f_low}&f_high=${params.f_high}&t=${Date.now()}`);
   });
 
-  $("btn-play-am-demod").addEventListener("click", () => {
-    playAudioUrl(`/api/audio/am-demod?f_low=${params.f_low}&f_high=${params.f_high}&m_am=${params.m_am}&t=${Date.now()}`);
-  });
-
-  $("btn-play-pcm").addEventListener("click", () => {
-    playAudioUrl(`/api/audio/pcm?f_low=${params.f_low}&f_high=${params.f_high}&bits=4&t=${Date.now()}`);
+  $("btn-play-demod").addEventListener("click", () => {
+    const qs = new URLSearchParams({
+      mode: params.mode,
+      f_low: params.f_low,
+      f_high: params.f_high,
+      m_am: params.m_am,
+      kf: params.kf,
+      kp: params.kp,
+      noise: params.noise,
+      pm_err: params.pm_err,
+      t: Date.now(),
+    });
+    playAudioUrl(`/api/audio/demodulated?${qs.toString()}`);
   });
 
   // ---------------------------------------------------------------------------
-  // Harmonics Explorer
+  // Harmonics Explorer (0 to 10, default 5)
   // ---------------------------------------------------------------------------
   function drawHarmonicsFFT(selectedSet) {
     if (!harmData) return;
@@ -464,11 +461,11 @@
     const total = harmData.detected_count;
     const freqs = harmData.harmonics.map((h) => h.freq_hz);
     const rangeStr = freqs.length > 0 ? ` | Rango: ${Math.min(...freqs).toFixed(0)} Hz – ${Math.max(...freqs).toFixed(0)} Hz` : "";
-    $("harm-summary-text").textContent = `Armónicos detectados: ${total} (pedidos: ${harmData.requested_n}) | Activos para síntesis: ${selected.length} / ${total}${rangeStr}`;
+    $("harm-summary-text").textContent = `Armónicos detectados: ${total} (rango 0 - 10) | Activos para síntesis: ${selected.length} / ${total}${rangeStr}`;
   }
 
   async function loadHarmonics() {
-    const topN = parseInt($("sl-harm-n").value, 10) || 10;
+    const topN = parseInt($("sl-harm-n").value, 10);
     const res = await fetch(`/api/harmonics?f_low=${params.f_low}&f_high=${params.f_high}&top_n=${topN}`);
     harmData = await res.json();
 
@@ -499,7 +496,7 @@
   }
 
   async function synthesizeHarmonics() {
-    const topN = parseInt($("sl-harm-n").value, 10) || 10;
+    const topN = parseInt($("sl-harm-n").value, 10);
     const anchoHz = parseFloat($("sl-ancho-hz").value) || 10;
     const selected = getSelectedHarmonics();
     const delayMs = parseFloat($("sl-delay").value);
@@ -541,12 +538,6 @@
     document.querySelectorAll(".harm-cb").forEach((cb) => (cb.checked = false));
     synthesizeHarmonics();
   });
-  $("btn-harm-135").addEventListener("click", () => {
-    document.querySelectorAll(".harm-cb").forEach((cb) => {
-      cb.checked = [1, 3, 5].includes(Number(cb.value));
-    });
-    synthesizeHarmonics();
-  });
   $("sl-delay").addEventListener("input", (e) => {
     $("val-delay").textContent = `${Number(e.target.value).toFixed(1)} ms`;
     synthesizeHarmonics();
@@ -555,8 +546,13 @@
     $("val-ancho-hz").textContent = `${e.target.value} Hz`;
     synthesizeHarmonics();
   });
+  $("btn-harm-orig").addEventListener("click", () => {
+    const audioEl = $("harm-audio");
+    audioEl.src = `/api/audio/filtered?f_low=${params.f_low}&f_high=${params.f_high}&t=${Date.now()}`;
+    audioEl.play();
+  });
   $("btn-harm-play").addEventListener("click", () => {
-    const topN = parseInt($("sl-harm-n").value, 10) || 10;
+    const topN = parseInt($("sl-harm-n").value, 10);
     const anchoHz = parseFloat($("sl-ancho-hz").value) || 10;
     const selected = getSelectedHarmonics().join(",");
     const delayMs = parseFloat($("sl-delay").value);

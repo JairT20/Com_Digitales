@@ -44,40 +44,29 @@ Com_Digitales/
 
 ---
 
-## Las 4 Ventanas del Laboratorio
+## Las 3 Ventanas del Laboratorio 2
 
-### 1. Voz & AM (1 MHz)
-- **Cómo funciona**: Aplica un filtro pasabanda Butterworth de orden 4 (`f_low` – `f_high`) sobre la ventana seleccionada, calcula su espectro FFT (`0 – 5 kHz`), genera la portadora RF de `1.0 MHz` (`5 µs`) y la señal AM modulada con índice `m` (`2 ms`).
-- **Qué se puede observar y escuchar**: Comparar la señal cruda (gris) frente a la voz filtrada (verde), verificar la aparición de **sobremodulación** cuando $m > 1.0$ (inversión de la envolvente blanca punteada) y oír el recorte real del filtro con **Escuchar voz filtrada**.
+### 1. Transmisor & Canal (`AM` / `FM` / `PM`)
+- **Cómo funciona**: Aplica el filtro pasabanda Butterworth de orden 4 (`f_low` – `f_high`) sobre la ventana seleccionada, calcula su espectro FFT (`0 – 5 kHz`), genera la portadora RF pura de `1.0 MHz` (`5 µs`) y modula la señal en **AM** (`m`), **FM** (`k_f`) o **PM** (`k_p`) sumando ruido blanco gaussiano **AWGN (`σ`)** en el canal.
+- **Qué se puede observar y escuchar**: Comparar señal cruda vs. filtrada, observar la sobremodulación en AM cuando $m > 1.0$, el cambio de densidad de ciclos en FM/PM y reproducir la voz filtrada antes de transmitir.
 
 ![Ventana 1 - Voz y AM](docs/screenshots/web_tab1_am.png)
 
 ---
 
-### 2. Modulaciones Analógicas (AM / FM / PM)
-- **Cómo funciona**: Toma una ventana de `20 ms` remuestreada a `200 kHz` y calcula simultáneamente AM ($m$), FM ($k_f$) y PM ($k_p$) alrededor de la portadora visual `f_c`, junto con sus espectros FFT (`0 – 22 kHz`) y el ancho de banda estimado por la regla de Carson.
-- **Qué se puede observar y escuchar**: En AM (rosa) la envolvente sigue la amplitud de la voz; en FM (turquesa) cambia la densidad de ciclos manteniendo amplitud constante y ensanchando el espectro al subir `k_f`; en PM (violeta) los saltos de fase siguen la amplitud instantánea. El botón **Escuchar demodulada** simula un detector de envolvente $|1 + m \cdot m(t)|$, permitiendo escuchar la distorsión cuando $m > 1.0$.
+### 2. Receptor & Demodulación
+- **Cómo funciona**: Recibe la señal modulada y contaminada por el canal desde la pestaña 1, muestra su **Espectro FFT (`0 – 22 kHz`)** (con regla de Carson en FM) y ejecuta el receptor correspondiente (detector de envolvente para AM, discriminador de fase para FM, demodulador coherente con ajuste **`Fase Rx PM (°)`** para PM).
+- **Qué se puede observar y escuchar**: Comparar la onda original vs. demodulada (`60 ms`) y escuchar con **Escuchar voz demodulada** la distorsión por sobremodulación en AM, la inmunidad al ruido en FM y el efecto de perder sincronización de fase en PM.
 
 ![Ventana 2 - Modulaciones Analógicas](docs/screenshots/web_tab2_analogicas.png)
 
 ---
 
-### 3. Modulaciones Digitales (ASK / FSK / PSK)
-- **Cómo funciona**: Cuantiza la ventana de voz en una trama PCM de **16 bits** (amarillo punteado) y modula la portadora visual `f_c` en amplitud (**ASK** naranja), frecuencia (**FSK** verde) y fase (**BPSK** magenta).
-- **Qué hace `Portadora vis. (f_c)` en esta ventana**:
-  - En **ASK** y **PSK**: fija la frecuencia central de la portadora (desplaza su lóbulo sinc en el espectro y modifica cuántos ciclos entran por bit en la gráfica temporal).
-  - En **FSK**: define las dos frecuencias de señalización: $f_1 = f_c$ (bit `1`) y $f_0 = f_c / 2$ (bit `0`), por lo que al mover `f_c` los dos picos espectrales se desplazan y cambia su separación ($\Delta f = f_c / 2$).
-- **Qué se puede observar y escuchar**: Conmutación encendido/apagado en ASK, cambio de frecuencia en FSK, inversión de fase de $180^\circ$ en PSK y el ruido de cuantización al pulsar **Escuchar PCM (4 bits)**.
+### 3. Armónicos & Síntesis (`0` a `10`)
+- **Cómo funciona**: Calcula la FFT sobre la grabación filtrada, inicia con los primeros **5 armónicos** (`Armónicos (N)` configurable de `0` a `10`), los marca sobre el espectro amarillo y reconstruye la señal por síntesis aditiva (`Ancho pico` `5 – 150 Hz`, retardo opcional en armónicos pares).
+- **Qué se puede observar y escuchar**: Comparar el **audio original** contra el **audio recuperado** con `N` armónicos y analizar por qué con rendijas estrechas (`10 Hz`) y pocos armónicos estacionarios la reconstrucción suena metálica.
 
-![Ventana 3 - Modulaciones Digitales](docs/screenshots/web_tab3_digitales.png)
-
----
-
-### 4. Armónicos & Síntesis de Fourier
-- **Cómo funciona**: Calcula la FFT sobre la grabación filtrada, detecta los `N` picos armónicos principales (`1` a `50` mediante `Armónicos (N)`), los marca sobre el espectro amarillo y reconstruye la señal por síntesis aditiva tomando una banda `Ancho pico` (`5` a `150 Hz`) alrededor de cada pico, con retardo opcional sobre los armónicos pares.
-- **Qué se puede observar y escuchar**: Con pocos armónicos y `Ancho pico = 10 Hz` se escucha un timbre metálico/estacionario (se pierden consonantes y formantes); al aumentar `N` (ej. `30–50`) y ensanchar `Ancho pico` (`60–100 Hz`), la onda sintetizada (verde) se aproxima a la original (gris) y la voz recupera inteligibilidad al pulsar **Reproducir síntesis**.
-
-![Ventana 4 - Armónicos y Síntesis](docs/screenshots/web_tab4_armonicos.png)
+![Ventana 3 - Armónicos y Síntesis](docs/screenshots/web_tab4_armonicos.png)
 
 ---
 

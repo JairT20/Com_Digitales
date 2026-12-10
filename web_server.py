@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Local Interactive Web Server for Digital Communications Laboratory (Punto 2).
+"""Local Interactive Web Server for Digital Communications Laboratory (Lab 2).
 
 Supports 5-second voice recording, WAV loading, and frozen-frame interactive
-exploration with position scrubbing and live DSP parameter recalculation.
+exploration aligned with Laboratorio 2:
+  1. Transmitter & AWGN Channel (AM / FM / PM modulation)
+  2. Receiver & Demodulation (FFT spectrum, recovered waveform, audible RX)
+  3. Spectral Analysis & Additive Harmonic Synthesis (0 to 10 harmonics, default 5)
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from scipy.io import wavfile
-from scipy.signal import resample_poly
+from scipy.signal import hilbert, resample_poly
 
 import dsp_engine as dsp
 
@@ -30,7 +33,7 @@ DEFAULT_WAV = BASE_DIR / "assets" / "audio" / "Prueba.wav"
 if not DEFAULT_WAV.exists():
     DEFAULT_WAV = BASE_DIR / "Prueba.wav"
 
-app = FastAPI(title="Laboratorio DSP Interactivo - Punto 2")
+app = FastAPI(title="Laboratorio 2 DSP Interactivo")
 
 
 class AudioDemoState:
@@ -87,8 +90,8 @@ class AudioDemoState:
             with self.lock:
                 self.is_recording = False
 
-    def get_window_at(self, pos_pct: float = 50.0, win_seconds: float = 0.06) -> tuple[int, np.ndarray, np.ndarray, float, float]:
-        """Return (fs, full_audio, window_slice, duration_s, pos_s)."""
+    def get_window_at(self, pos_pct: float = 50.0, win_seconds: float = 0.06) -> tuple[int, np.ndarray, np.ndarray, float, float, int]:
+        """Return (fs, full_audio, window_slice, duration_s, pos_s, start_idx)."""
         with self.lock:
             fs = self.fs
             buf = self.audio.copy()
@@ -97,7 +100,7 @@ class AudioDemoState:
         duration_s = n_total / fs if fs > 0 else 0.0
         if n_total == 0:
             empty = np.zeros(int(win_seconds * fs), dtype=float)
-            return fs, empty, empty, 0.0, 0.0
+            return fs, empty, empty, 0.0, 0.0, 0
 
         n_win = min(n_total, max(256, int(win_seconds * fs)))
         pos_clamped = max(0.0, min(100.0, pos_pct)) / 100.0
@@ -106,7 +109,7 @@ class AudioDemoState:
         end = start + n_win
         win = buf[start:end].copy()
         pos_s = start / fs
-        return fs, buf, win, duration_s, pos_s
+        return fs, buf, win, duration_s, pos_s, start
 
 
 state = AudioDemoState()
@@ -119,156 +122,174 @@ def _downsample(arr: np.ndarray, max_points: int = 420) -> list[float]:
     return [round(float(arr[i]), 5) for i in idx]
 
 
+def _emulate_channel_and_demod(
+    voice_norm: np.ndarray,
+    fs: int,
+    mode: str,
+    m_am: float,
+    kf: float,
+    kp: float,
+    sigma: float,
+    pm_err_deg: float,
+    f_low: float,
+    f_high: float,
+) -> np.ndarray:
+    """Modulate full voice into AM/FM/PM, add AWGN noise, and demodulate at RX."""
+    fs_sim = fs * 2
+    fc_sim = 12000.0
+    m_up = resample_poly(voice_norm, 2, 1)
+    t = np.linspace(0, len(m_up) / fs_sim, len(m_up), endpoint=False)
+    noise = np.random.default_rng(42).normal(0.0, sigma, len(t)) if sigma > 0 else 0.0
+
+    if mode == "AM":
+        tx = (1.0 + m_am * m_up) * np.cos(2 * np.pi * fc_sim * t)
+        tx_rx = tx + noise
+        dem_raw = np.abs(hilbert(tx_rx)) - 1.0
+    elif mode == "FM":
+        tx = np.cos(2 * np.pi * fc_sim * t + 2 * np.pi * kf * np.cumsum(m_up) / fs_sim)
+        tx_rx = tx + noise
+        ph = np.unwrap(np.angle(hilbert(tx_rx)))
+        dem_raw = np.diff(ph, prepend=ph[0]) - (2 * np.pi * fc_sim / fs_sim)
+    else:
+        tx = np.cos(2 * np.pi * fc_sim * t + kp * m_up)
+        tx_rx = tx + noise
+        err_rad = np.deg2rad(pm_err_deg)
+        dem_raw = np.angle(hilbert(tx_rx) * np.exp(-1j * (2 * np.pi * fc_sim * t + err_rad)))
+
+    demod = dsp.filter_voice_bandpass(resample_poly(dem_raw, 1, 2), fs, f_low=f_low, f_high=f_high)
+    return demod[: len(voice_norm)]
+
+
 def compute_analysis_frame(params: dict[str, Any]) -> dict[str, Any]:
-    """Compute DSP payload for the selected time instant and modulation parameters."""
+    """Compute TX+Channel and RX+Demodulation payload for the active instant."""
     f_low = float(params.get("f_low", 300))
-    f_high = float(params.get("f_high", 10000))
+    f_high = max(f_low + 300.0, float(params.get("f_high", 10000)))
+    mode = str(params.get("mode", "AM")).upper()
+    if mode not in ("AM", "FM", "PM"):
+        mode = "AM"
     m_am = float(params.get("m_am", 0.8))
     kf = float(params.get("kf", 4000))
     kp = float(params.get("kp", 2.0))
     fc_vis = float(params.get("fc_vis", 10000))
-    zoom_ms = float(params.get("zoom_ms", 3.0))
+    noise_sigma = float(params.get("noise", 0.0))
+    pm_err = float(params.get("pm_err", 0.0))
     pos_pct = float(params.get("pos_pct", 50.0))
 
-    fs, full_audio, win_raw, duration_s, pos_s = state.get_window_at(pos_pct=pos_pct, win_seconds=0.06)
+    fs, full_audio, win_raw, duration_s, pos_s, start_idx = state.get_window_at(pos_pct=pos_pct, win_seconds=0.06)
 
-    # Filter active window
     win_filt = dsp.filter_voice_bandpass(win_raw, fs, f_low=f_low, f_high=f_high)
     rms = float(np.sqrt(np.mean(win_filt**2)))
-
-    # 1. RF AM (1 MHz) over 2 ms slice
-    dur_rf = 0.002
-    n_rf_in = min(len(win_filt), max(32, int(dur_rf * fs)))
-    rf_slice = win_filt[:n_rf_in]
-    fs_rf = 20_000_000
-    fc_rf = 1_000_000
-    gcd_rf = int(np.gcd(fs_rf, fs))
-    mod_rf = resample_poly(rf_slice, fs_rf // gcd_rf, fs // gcd_rf)
-    n_rf = len(mod_rf)
-    t_rf = np.linspace(0, n_rf / fs_rf, n_rf, endpoint=False)
-    carrier_rf = np.cos(2 * np.pi * fc_rf * t_rf)
-    s_am_rf = (1.0 + m_am * mod_rf) * carrier_rf
-    env_sup = 1.0 + m_am * mod_rf
-    env_inf = -(1.0 + m_am * mod_rf)
-    n_5us = min(int(fs_rf * 5e-6), n_rf)
-
-    # 2. Modulations (AM, FM, PM, ASK, FSK, PSK) on 20 ms window
-    dur_vis = 0.020
-    fs_vis = 200_000
-    n_vis_in = min(len(win_filt), max(64, int(dur_vis * fs)))
-    vis_slice = win_filt[:n_vis_in]
-    gcd_vis = int(np.gcd(fs_vis, fs))
-    m_vis = resample_poly(vis_slice, fs_vis // gcd_vis, fs // gcd_vis)
-    n_vis = min(len(m_vis), int(dur_vis * fs_vis))
-    m_t = m_vis[:n_vis]
-    max_m = np.max(np.abs(m_t))
-    if max_m > 0:
-        m_t = m_t / max_m
-
-    t_vis = np.linspace(0, len(m_t) / fs_vis, len(m_t), endpoint=False)
-    c_t = np.cos(2 * np.pi * fc_vis * t_vis)
-
-    s_am = (1.0 + m_am * m_t) * c_t
-    m_int = np.cumsum(m_t) / fs_vis
-    s_fm = np.cos(2 * np.pi * fc_vis * t_vis + 2 * np.pi * kf * m_int)
-    s_pm = np.cos(2 * np.pi * fc_vis * t_vis + kp * m_t)
-
-    # Digital (16-bit PCM stream)
-    n_bits = 16
-    step = max(1, len(m_t) // (n_bits // 4))
-    muestras_sub = m_t[::step][: n_bits // 4]
-    ptp_val = float(np.ptp(m_t)) or 1e-6
-    pcm_levels = ((muestras_sub - np.min(m_t)) / (ptp_val + 1e-6) * 15).astype(int)
-    bits_list = [np.binary_repr(int(np.clip(val, 0, 15)), width=4) for val in pcm_levels]
-    stream_bits = np.array([int(b) for cadena in bits_list for b in cadena])
-    if len(np.unique(stream_bits)) <= 1 or len(stream_bits) == 0:
-        stream_bits = np.array([1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0])
-
-    muestras_por_bit = max(1, len(m_t) // len(stream_bits))
-    bits_signal = np.repeat(stream_bits, muestras_por_bit)[: len(m_t)]
-    if len(bits_signal) < len(m_t):
-        bits_signal = np.pad(bits_signal, (0, len(m_t) - len(bits_signal)), mode="edge")
-
-    s_ask = bits_signal * c_t
-    f1 = fc_vis
-    f0 = fc_vis / 2.0
-    s_fsk = np.where(bits_signal == 1, np.cos(2 * np.pi * f1 * t_vis), np.cos(2 * np.pi * f0 * t_vis))
-    s_psk = np.where(bits_signal == 1, c_t, np.cos(2 * np.pi * fc_vis * t_vis + np.pi))
-
-    n_zoom = min(len(m_t), max(40, int((zoom_ms / 1000.0) * fs_vis)))
-
-    f_khz, p_m = dsp.compute_spectrum_normalized(m_t, fs_vis, max_f=22000)
-    _, p_am = dsp.compute_spectrum_normalized(s_am, fs_vis, max_f=22000)
-    _, p_fm = dsp.compute_spectrum_normalized(s_fm, fs_vis, max_f=22000)
-    _, p_pm = dsp.compute_spectrum_normalized(s_pm, fs_vis, max_f=22000)
-    _, p_bit = dsp.compute_spectrum_normalized(bits_signal, fs_vis, max_f=22000)
-    _, p_ask = dsp.compute_spectrum_normalized(s_ask, fs_vis, max_f=22000)
-    _, p_fsk = dsp.compute_spectrum_normalized(s_fsk, fs_vis, max_f=22000)
-    _, p_psk = dsp.compute_spectrum_normalized(s_psk, fs_vis, max_f=22000)
-
     f_voice, p_voice = dsp.compute_spectrum_normalized(win_filt, fs, n_fft=4096, max_f=5000)
     peak_hz = float(f_voice[int(np.argmax(p_voice))] * 1000.0) if len(p_voice) > 0 else 0.0
+
+    # Pure 1 MHz RF carrier detail (5 us)
+    rf = dsp.compute_am_rf(win_filt, fs, m_am=m_am)
+
+    # TX + Channel (20 ms, scaled 3 kHz visual carrier so internal cycles are visible)
+    dur_env = 0.020
+    n_env_in = min(len(win_filt), max(64, int(dur_env * fs)))
+    fs_env = 60_000
+    gcd_e = int(np.gcd(fs_env, fs))
+    m_env = resample_poly(win_filt[:n_env_in], fs_env // gcd_e, fs // gcd_e)[: int(dur_env * fs_env)]
+    max_e = float(np.max(np.abs(m_env)))
+    if max_e > 0:
+        m_env = m_env / max_e
+    t_env_s = np.linspace(0, len(m_env) / fs_env, len(m_env), endpoint=False)
+    fc_vis_tx = 3000.0
+    noise_vis = np.random.default_rng(42).normal(0.0, noise_sigma, len(t_env_s)) if noise_sigma > 0 else 0.0
+
+    if mode == "AM":
+        tx_vis = (1.0 + m_am * m_env) * np.cos(2 * np.pi * fc_vis_tx * t_env_s) + noise_vis
+        env_sup = 1.0 + m_am * m_env
+        env_inf = -(1.0 + m_am * m_env)
+    elif mode == "FM":
+        tx_vis = np.cos(2 * np.pi * fc_vis_tx * t_env_s + 2 * np.pi * (kf * 0.25) * (np.cumsum(m_env) / fs_env)) + noise_vis
+        env_sup = []
+        env_inf = []
+    else:
+        tx_vis = np.cos(2 * np.pi * fc_vis_tx * t_env_s + kp * m_env) + noise_vis
+        env_sup = []
+        env_inf = []
+
+    # RX Spectrum (0 - 22 kHz at fc_vis)
+    fs_vis = 200_000
+    n_vis_in = min(len(win_filt), max(64, int(dur_env * fs)))
+    gcd_v = int(np.gcd(fs_vis, fs))
+    m_vis = resample_poly(win_filt[:n_vis_in], fs_vis // gcd_v, fs // gcd_v)[: int(dur_env * fs_vis)]
+    max_m = float(np.max(np.abs(m_vis)))
+    if max_m > 0:
+        m_vis = m_vis / max_m
+    t_vis = np.linspace(0, len(m_vis) / fs_vis, len(m_vis), endpoint=False)
+    c_t = np.cos(2 * np.pi * fc_vis * t_vis)
+
+    if mode == "AM":
+        s_spec = (1.0 + m_am * m_vis) * c_t
+    elif mode == "FM":
+        s_spec = np.cos(2 * np.pi * fc_vis * t_vis + 2 * np.pi * kf * (np.cumsum(m_vis) / fs_vis))
+    else:
+        s_spec = np.cos(2 * np.pi * fc_vis * t_vis + kp * m_vis)
+
+    _, rx_spec = dsp.compute_spectrum_normalized(s_spec, fs_vis, max_f=22000)
+
+    # RX Recovered voice (60 ms window at pos_pct)
+    full_filt = dsp.filter_voice_bandpass(full_audio, fs, f_low=f_low, f_high=f_high)
+    p95 = float(np.percentile(np.abs(full_filt), 95)) or 1.0
+    voice_demo = np.clip(full_filt / p95, -1.0, 1.0)
+    demod_full = _emulate_channel_and_demod(
+        voice_demo, fs, mode, m_am, kf, kp, noise_sigma, pm_err, f_low, f_high
+    )
+    n_60 = len(win_filt)
+    orig_60 = voice_demo[start_idx : start_idx + n_60]
+    rec_60 = demod_full[start_idx : start_idx + n_60]
 
     bw_voice = max(0.0, f_high - f_low)
     bw_am = 2.0 * min(f_high, 5000.0)
     bw_fm_carson = 2.0 * (kf + min(f_high, 5000.0))
-    rb_bps = len(stream_bits) / dur_vis
 
     return {
         "meta": {
             "source": state.source_name,
+            "mode": mode,
             "fs": fs,
             "duration_s": round(duration_s, 2),
             "pos_s": round(pos_s, 3),
             "pos_pct": round(pos_pct, 1),
             "rms": round(rms, 4),
             "peak_hz": round(peak_hz, 1),
-            "overmodulated": m_am > 1.0,
+            "overmodulated": mode == "AM" and m_am > 1.0,
             "bw_voice_hz": round(bw_voice, 0),
             "bw_am_hz": round(bw_am, 0),
             "bw_fm_carson_hz": round(bw_fm_carson, 0),
-            "rb_bps": round(rb_bps, 0),
-            "bits": "".join(str(int(b)) for b in stream_bits),
         },
         "overview": {
             "wave": _downsample(full_audio, 480),
         },
         "voice": {
-            "t_ms": _downsample(np.linspace(0, len(win_filt) / fs * 1000.0, len(win_filt), endpoint=False), 360),
             "raw": _downsample(win_raw, 360),
             "filt": _downsample(win_filt, 360),
-            "fft_khz": _downsample(f_voice, 260),
             "fft_mag": _downsample(p_voice, 260),
         },
-        "rf_am": {
-            "t_ms": _downsample(t_rf * 1e3, 420),
-            "signal": _downsample(s_am_rf, 420),
-            "env_sup": _downsample(env_sup, 420),
-            "env_inf": _downsample(env_inf, 420),
-            "t_5us": _downsample(t_rf[:n_5us] * 1e6, 120),
-            "carrier_5us": _downsample(carrier_rf[:n_5us], 120),
+        "tx": {
+            "carrier_5us": _downsample(rf["portadora_5us"], 120),
+            "signal": _downsample(tx_vis, 420),
+            "env_sup": _downsample(env_sup, 420) if len(env_sup) else [],
+            "env_inf": _downsample(env_inf, 420) if len(env_inf) else [],
         },
-        "modulations": {
-            "t_zoom_ms": _downsample(t_vis[:n_zoom] * 1e3, 380),
-            "m_t": _downsample(m_t[:n_zoom], 380),
-            "s_am": _downsample(s_am[:n_zoom], 380),
-            "s_fm": _downsample(s_fm[:n_zoom], 380),
-            "s_pm": _downsample(s_pm[:n_zoom], 380),
-            "bits": _downsample(bits_signal[:n_zoom], 380),
-            "s_ask": _downsample(s_ask[:n_zoom], 380),
-            "s_fsk": _downsample(s_fsk[:n_zoom], 380),
-            "s_psk": _downsample(s_psk[:n_zoom], 380),
-            "f_khz": _downsample(f_khz, 280),
-            "p_m": _downsample(p_m, 280),
-            "p_am": _downsample(p_am, 280),
-            "p_fm": _downsample(p_fm, 280),
-            "p_pm": _downsample(p_pm, 280),
-            "p_bit": _downsample(p_bit, 280),
-            "p_ask": _downsample(p_ask, 280),
-            "p_fsk": _downsample(p_fsk, 280),
-            "p_psk": _downsample(p_psk, 280),
+        "rx": {
+            "fft_mag": _downsample(rx_spec, 280),
+            "orig_60": _downsample(orig_60, 360),
+            "rec_60": _downsample(rec_60, 360),
         },
     }
+
+
+def _wav_response(audio: np.ndarray, fs: int) -> Response:
+    buf = io.BytesIO()
+    max_val = float(np.max(np.abs(audio)))
+    norm = audio / max_val if max_val > 0 else audio
+    audio_int16 = np.clip(norm * 32767, -32768, 32767).astype(np.int16)
+    wavfile.write(buf, fs, audio_int16)
+    return Response(content=buf.getvalue(), media_type="audio/wav")
 
 
 @app.get("/")
@@ -302,15 +323,6 @@ async def upload_wav(file: UploadFile = File(...)) -> JSONResponse:
     return JSONResponse({"ok": True, "source": state.source_name})
 
 
-def _wav_response(audio: np.ndarray, fs: int) -> Response:
-    buf = io.BytesIO()
-    max_val = float(np.max(np.abs(audio)))
-    norm = audio / max_val if max_val > 0 else audio
-    audio_int16 = np.clip(norm * 32767, -32768, 32767).astype(np.int16)
-    wavfile.write(buf, fs, audio_int16)
-    return Response(content=buf.getvalue(), media_type="audio/wav")
-
-
 @app.get("/api/audio/wav")
 async def get_active_audio_wav() -> Response:
     with state.lock:
@@ -321,7 +333,7 @@ async def get_active_audio_wav() -> Response:
 
 @app.get("/api/audio/snippet")
 async def get_audio_snippet(pos_pct: float = 50.0, dur_s: float = 0.5) -> Response:
-    fs, _, win, _, _ = state.get_window_at(pos_pct=pos_pct, win_seconds=dur_s)
+    fs, _, win, _, _, _ = state.get_window_at(pos_pct=pos_pct, win_seconds=dur_s)
     return _wav_response(win, fs)
 
 
@@ -334,57 +346,68 @@ async def get_filtered_audio(f_low: float = 300, f_high: float = 10000) -> Respo
     return _wav_response(norm, fs)
 
 
-@app.get("/api/audio/am-demod")
-async def get_am_demod_audio(f_low: float = 300, f_high: float = 10000, m_am: float = 0.8) -> Response:
+@app.get("/api/audio/demodulated")
+async def get_demodulated_audio(
+    mode: str = "AM",
+    f_low: float = 300,
+    f_high: float = 10000,
+    m_am: float = 0.8,
+    kf: float = 4000,
+    kp: float = 2.0,
+    noise: float = 0.0,
+    pm_err: float = 0.0,
+) -> Response:
+    mode = mode.upper() if mode.upper() in ("AM", "FM", "PM") else "AM"
     with state.lock:
         fs = state.fs
         audio = state.audio.copy()
-    norm = dsp.filter_voice_bandpass(audio, fs, f_low=f_low, f_high=f_high)
-    # Ideal envelope detector: |1 + m * m(t)| - DC. Overmodulation (m > 1) rectifies negative peaks.
-    env = np.abs(1.0 + m_am * norm)
-    demod = env - float(np.mean(env))
+    f_high = max(f_low + 300.0, f_high)
+    full_filt = dsp.filter_voice_bandpass(audio, fs, f_low=f_low, f_high=f_high)
+    p95 = float(np.percentile(np.abs(full_filt), 95)) or 1.0
+    voice_demo = np.clip(full_filt / p95, -1.0, 1.0)
+    demod = await asyncio.to_thread(
+        _emulate_channel_and_demod,
+        voice_demo,
+        fs,
+        mode,
+        m_am,
+        kf,
+        kp,
+        noise,
+        pm_err,
+        f_low,
+        f_high,
+    )
     return _wav_response(demod, fs)
 
 
-@app.get("/api/audio/pcm")
-async def get_pcm_audio(f_low: float = 300, f_high: float = 10000, bits: int = 4) -> Response:
-    with state.lock:
-        fs = state.fs
-        audio = state.audio.copy()
-    norm = dsp.filter_voice_bandpass(audio, fs, f_low=f_low, f_high=f_high)
-    levels = max(2, (1 << max(1, min(8, bits))) - 1)
-    ptp_val = float(np.ptp(norm)) or 1e-6
-    min_val = float(np.min(norm))
-    q = np.round((norm - min_val) / ptp_val * levels) / levels
-    quantized = q * 2.0 - 1.0
-    quantized = quantized - float(np.mean(quantized))
-    return _wav_response(quantized, fs)
-
-
 @app.get("/api/harmonics")
-async def get_harmonics(f_low: float = 300, f_high: float = 10000, top_n: int = 10) -> JSONResponse:
-    top_n = max(1, min(50, int(top_n)))
+async def get_harmonics(f_low: float = 300, f_high: float = 10000, top_n: int = 5) -> JSONResponse:
+    top_n = max(0, min(10, int(top_n)))
     with state.lock:
         fs = state.fs
         audio = state.audio.copy()
 
     norm = dsp.filter_voice_bandpass(audio, fs, f_low=f_low, f_high=f_high)
-    harm = dsp.analyze_harmonics(norm, fs, top_n=top_n)
+    harm = dsp.analyze_harmonics(norm, fs, top_n=max(1, top_n))
     mask_5k = harm["frecuencias"] <= 5000
     fft_freqs = harm["frecuencias"][mask_5k]
     fft_mag = harm["magnitud"][mask_5k]
     max_mag = float(np.max(fft_mag)) if len(fft_mag) > 0 and np.max(fft_mag) > 0 else 1.0
 
-    items = [
-        {
-            "index": i + 1,
-            "freq_hz": round(float(f), 2),
-            "magnitude": round(float(m), 5),
-            "mag_norm": round(float(m / max_mag), 4),
-            "x_pct": round(float(min(100.0, max(0.0, (f / 5000.0) * 100.0))), 2),
-        }
-        for i, (f, m) in enumerate(zip(harm["freq_armonicos"], harm["mag_armonicos"]))
-    ]
+    items = []
+    if top_n > 0:
+        items = [
+            {
+                "index": i + 1,
+                "freq_hz": round(float(f), 2),
+                "magnitude": round(float(m), 5),
+                "mag_norm": round(float(m / max_mag), 4),
+                "x_pct": round(float(min(100.0, max(0.0, (f / 5000.0) * 100.0))), 2),
+            }
+            for i, (f, m) in enumerate(zip(harm["freq_armonicos"], harm["mag_armonicos"]))
+        ]
+
     return JSONResponse(
         {
             "harmonics": items,
@@ -399,11 +422,11 @@ async def get_harmonics(f_low: float = 300, f_high: float = 10000, top_n: int = 
 
 @app.post("/api/harmonics/synthesize")
 async def synthesize_harmonics_endpoint(payload: dict[str, Any]) -> JSONResponse:
-    top_n = max(1, min(50, int(payload.get("top_n", 10))))
+    top_n = max(0, min(10, int(payload.get("top_n", 5))))
     selected = [int(i) for i in payload.get("selected", list(range(1, top_n + 1)))]
     delayed = [int(i) for i in payload.get("delayed", [])]
     delay_ms = float(payload.get("delay_ms", 0.0))
-    ancho_hz = max(2.0, min(200.0, float(payload.get("ancho_hz", 10.0))))
+    ancho_hz = max(2.0, min(150.0, float(payload.get("ancho_hz", 10.0))))
     f_low = float(payload.get("f_low", 300))
     f_high = float(payload.get("f_high", 10000))
 
@@ -412,17 +435,20 @@ async def synthesize_harmonics_endpoint(payload: dict[str, Any]) -> JSONResponse
         audio = state.audio.copy()
 
     norm = dsp.filter_voice_bandpass(audio, fs, f_low=f_low, f_high=f_high)
-    harm = dsp.analyze_harmonics(norm, fs, top_n=top_n)
-    synth = dsp.synthesize_harmonics(
-        selected,
-        harm["picos_ordenados"],
-        harm["yf"],
-        harm["N"],
-        fs,
-        ancho_hz=ancho_hz,
-        delayed_indices=delayed,
-        delay_ms=delay_ms,
-    )
+    if top_n == 0 or len(selected) == 0:
+        synth = np.zeros_like(norm)
+    else:
+        harm = dsp.analyze_harmonics(norm, fs, top_n=top_n)
+        synth = dsp.synthesize_harmonics(
+            selected,
+            harm["picos_ordenados"],
+            harm["yf"],
+            harm["N"],
+            fs,
+            ancho_hz=ancho_hz,
+            delayed_indices=delayed,
+            delay_ms=delay_ms,
+        )
 
     n_40ms = min(len(synth), int(0.040 * fs))
     t_40ms = np.linspace(0, n_40ms / fs * 1000.0, n_40ms, endpoint=False)
@@ -440,16 +466,16 @@ async def synthesize_harmonics_endpoint(payload: dict[str, Any]) -> JSONResponse
 
 @app.get("/api/harmonics/wav")
 async def get_synthesized_wav(
-    selected: str = "1,2,3,4,5,6,7,8,9,10",
+    selected: str = "1,2,3,4,5",
     delayed: str = "",
     delay_ms: float = 0.0,
     ancho_hz: float = 10.0,
     f_low: float = 300,
     f_high: float = 10000,
-    top_n: int = 10,
+    top_n: int = 5,
 ) -> Response:
-    top_n = max(1, min(50, int(top_n)))
-    ancho_hz = max(2.0, min(200.0, float(ancho_hz)))
+    top_n = max(0, min(10, int(top_n)))
+    ancho_hz = max(2.0, min(150.0, float(ancho_hz)))
     sel_list = [int(x) for x in selected.split(",") if x.strip().isdigit()]
     del_list = [int(x) for x in delayed.split(",") if x.strip().isdigit()]
 
@@ -458,22 +484,22 @@ async def get_synthesized_wav(
         audio = state.audio.copy()
 
     norm = dsp.filter_voice_bandpass(audio, fs, f_low=f_low, f_high=f_high)
-    harm = dsp.analyze_harmonics(norm, fs, top_n=top_n)
-    synth = dsp.synthesize_harmonics(
-        sel_list,
-        harm["picos_ordenados"],
-        harm["yf"],
-        harm["N"],
-        fs,
-        ancho_hz=ancho_hz,
-        delayed_indices=del_list,
-        delay_ms=delay_ms,
-    )
+    if top_n == 0 or len(sel_list) == 0:
+        synth = np.zeros_like(norm)
+    else:
+        harm = dsp.analyze_harmonics(norm, fs, top_n=top_n)
+        synth = dsp.synthesize_harmonics(
+            sel_list,
+            harm["picos_ordenados"],
+            harm["yf"],
+            harm["N"],
+            fs,
+            ancho_hz=ancho_hz,
+            delayed_indices=del_list,
+            delay_ms=delay_ms,
+        )
 
-    buf = io.BytesIO()
-    audio_int16 = np.clip(synth * 32767, -32768, 32767).astype(np.int16)
-    wavfile.write(buf, fs, audio_int16)
-    return Response(content=buf.getvalue(), media_type="audio/wav")
+    return _wav_response(synth, fs)
 
 
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laboratorio DSP Interactivo — Comunicaciones Digitales</title>
+  <title>Laboratorio 2 DSP Interactivo — Comunicaciones Digitales</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -16,8 +16,8 @@
       <div class="brand">
         <span class="brand-mark">DSP</span>
         <div>
-          <h1>Laboratorio de Comunicaciones Digitales</h1>
-          <p class="subtitle">Modo demostración interactivo (grabación congelada + parámetros en vivo) · Punto 2</p>
+          <h1>Laboratorio 2: Simulación Interactiva y Análisis Espectral</h1>
+          <p class="subtitle">Transmisor (AM / FM / PM + Ruido AWGN) · Receptor · Reconstrucción por Armónicos (0 – 10)</p>
         </div>
       </div>
 
@@ -39,8 +39,8 @@
         <span id="stat-source" class="metric-val">Prueba.wav</span>
       </div>
       <div class="metric">
-        <span class="metric-label">MODO</span>
-        <span id="stat-mode" class="metric-val">Demo congelada</span>
+        <span class="metric-label">MODULACIÓN</span>
+        <span id="stat-mode" class="metric-val">AM</span>
       </div>
       <div class="metric">
         <span class="metric-label">INSTANTE</span>
@@ -65,9 +65,20 @@
     <div class="main-grid">
       <aside class="sidebar">
         <div class="panel">
-          <h2>Parámetros de Demostración</h2>
+          <h2>Parámetros de Simulación</h2>
 
-          <div class="control-group" data-tabs="am,analog,digital,harmonics">
+          <div class="control-group" data-tabs="tx,rx">
+            <div class="control-head">
+              <label for="sel-mod">Modulación activa</label>
+            </div>
+            <select id="sel-mod" class="select-flat">
+              <option value="AM" selected>AM — Amplitud Modulada</option>
+              <option value="FM">FM — Frecuencia Modulada</option>
+              <option value="PM">PM — Fase Modulada</option>
+            </select>
+          </div>
+
+          <div class="control-group" data-tabs="tx,rx,harmonics">
             <div class="control-head">
               <label for="sl-flow"><span class="param-swatch sw-green"></span>Corte inferior (f_low)</label>
               <span id="val-flow" class="mono">300 Hz</span>
@@ -75,7 +86,7 @@
             <input id="sl-flow" type="range" min="50" max="2000" step="50" value="300" />
           </div>
 
-          <div class="control-group" data-tabs="am,analog,digital,harmonics">
+          <div class="control-group" data-tabs="tx,rx,harmonics">
             <div class="control-head">
               <label for="sl-fhigh"><span class="param-swatch sw-green"></span>Corte superior (f_high)</label>
               <span id="val-fhigh" class="mono">10000 Hz</span>
@@ -83,15 +94,15 @@
             <input id="sl-fhigh" type="range" min="1500" max="15000" step="250" value="10000" />
           </div>
 
-          <div class="control-group" data-tabs="am,analog">
+          <div id="grp-mam" class="control-group" data-tabs="tx,rx">
             <div class="control-head">
               <label for="sl-mam"><span class="param-swatch sw-rose"></span>Índice AM (m)</label>
               <span id="val-mam" class="mono">0.80</span>
             </div>
-            <input id="sl-mam" type="range" min="0.1" max="1.6" step="0.05" value="0.8" />
+            <input id="sl-mam" type="range" min="0.1" max="2.5" step="0.05" value="0.8" />
           </div>
 
-          <div class="control-group" data-tabs="analog">
+          <div id="grp-kf" class="control-group hidden" data-tabs="tx,rx">
             <div class="control-head">
               <label for="sl-kf"><span class="param-swatch sw-teal"></span>Desviación FM (k_f)</label>
               <span id="val-kf" class="mono">4000 Hz</span>
@@ -99,7 +110,7 @@
             <input id="sl-kf" type="range" min="500" max="8000" step="250" value="4000" />
           </div>
 
-          <div class="control-group" data-tabs="analog">
+          <div id="grp-kp" class="control-group hidden" data-tabs="tx,rx">
             <div class="control-head">
               <label for="sl-kp"><span class="param-swatch sw-violet"></span>Sensibilidad PM (k_p)</label>
               <span id="val-kp" class="mono">2.0 rad</span>
@@ -107,36 +118,44 @@
             <input id="sl-kp" type="range" min="0.5" max="6.0" step="0.25" value="2.0" />
           </div>
 
-          <div class="control-group" data-tabs="analog,digital">
+          <div class="control-group" data-tabs="tx,rx">
             <div class="control-head">
-              <label for="sl-fc"><span class="param-swatch sw-amber"></span>Portadora vis. (f_c)</label>
+              <label for="sl-noise"><span class="param-swatch sw-amber"></span>Ruido canal AWGN (σ)</label>
+              <span id="val-noise" class="mono">0.00</span>
+            </div>
+            <input id="sl-noise" type="range" min="0.0" max="0.60" step="0.05" value="0.0" />
+          </div>
+
+          <div class="control-group" data-tabs="rx">
+            <div class="control-head">
+              <label for="sl-fc"><span class="param-swatch sw-amber"></span>f_c Espectro Rx</label>
               <span id="val-fc" class="mono">10.0 kHz</span>
             </div>
             <input id="sl-fc" type="range" min="4000" max="16000" step="500" value="10000" />
           </div>
 
-          <div class="control-group" data-tabs="analog,digital">
+          <div id="grp-pm-err" class="control-group hidden" data-tabs="rx">
             <div class="control-head">
-              <label for="sl-zoom">Ventana temporal</label>
-              <span id="val-zoom" class="mono">3.0 ms</span>
+              <label for="sl-pm-err"><span class="param-swatch sw-violet"></span>Fase Rx PM (°)</label>
+              <span id="val-pm-err" class="mono">0°</span>
             </div>
-            <input id="sl-zoom" type="range" min="1.0" max="15.0" step="0.5" value="3.0" />
+            <input id="sl-pm-err" type="range" min="-180" max="180" step="15" value="0" />
           </div>
         </div>
 
         <!-- Dynamic Didactic Card -->
         <div class="panel explanation-panel">
           <h2>¿Qué está pasando?</h2>
-          <p id="exp-title" class="exp-title">Filtrado Pasabanda y Modulación AM</p>
+          <p id="exp-title" class="exp-title">Transmisor y Canal con Ruido</p>
           <p id="exp-body" class="exp-body">
-            El filtro Butterworth de orden 4 aísla la banda de voz útil y elimina ruido fuera de rango. Luego, la envolvente de la portadora varía proporcionalmente a la amplitud de la voz.
+            El filtro Butterworth de orden 4 acondiciona la voz. Luego se modula la portadora en AM, FM o PM y se le suma ruido AWGN del canal.
           </p>
           <div class="formula-box">
             <span class="formula-label">ECUACIÓN ACTIVA</span>
-            <code id="exp-formula">s(t) = [1 + 0.80 · m(t)] · cos(2π f_c t)</code>
+            <code id="exp-formula">s(t) = [1 + 0.80 · m(t)] · cos(2π f_c t) + n(t)</code>
           </div>
           <div class="formula-box">
-            <span class="formula-label">ANCHO DE BANDA / TASA</span>
+            <span class="formula-label">ANCHO DE BANDA</span>
             <code id="exp-bw">B_AM = 2 · B_m</code>
           </div>
         </div>
@@ -158,22 +177,21 @@
         </div>
 
         <nav class="tabs" role="tablist">
-          <button class="tab-btn active" data-tab="am" type="button">1. Voz &amp; AM (1 MHz)</button>
-          <button class="tab-btn" data-tab="analog" type="button">2. Analógicas (AM / FM / PM)</button>
-          <button class="tab-btn" data-tab="digital" type="button">3. Digitales (ASK / FSK / PSK)</button>
-          <button class="tab-btn" data-tab="harmonics" type="button">4. Armónicos &amp; Síntesis</button>
+          <button class="tab-btn active" data-tab="tx" type="button">1. Transmisor &amp; Canal (AM / FM / PM)</button>
+          <button class="tab-btn" data-tab="rx" type="button">2. Receptor &amp; Demodulación</button>
+          <button class="tab-btn" data-tab="harmonics" type="button">3. Armónicos &amp; Síntesis (0 – 10)</button>
         </nav>
 
-        <!-- TAB 1: Voice & AM 1 MHz -->
-        <section id="tab-am" class="tab-content active">
+        <!-- TAB 1: Transmitter & Channel -->
+        <section id="tab-tx" class="tab-content active">
           <div class="tab-audio-bar">
-            <button id="btn-play-filtered" class="btn btn-sm" type="button">Escuchar voz filtrada</button>
+            <button id="btn-play-filtered" class="btn btn-sm" type="button">Escuchar voz filtrada (TX)</button>
             <span id="lbl-filtered-range" class="mono-sm">Pasabanda activo: 300 Hz – 10000 Hz</span>
           </div>
           <div class="charts-grid-2">
             <div class="chart-card">
               <div class="chart-header">
-                <h3>Señal de Voz: Cruda vs. Filtrada</h3>
+                <h3>Señal de Voz: Cruda vs. Filtrada (60 ms)</h3>
                 <span class="legend-inline"><i class="dot-gray"></i> Cruda &nbsp; <i class="dot-green"></i> Filtrada</span>
               </div>
               <canvas id="cv-voice-time"></canvas>
@@ -196,91 +214,46 @@
             </div>
             <div class="chart-card">
               <div class="chart-header">
-                <h3>Modulación AM RF (1 MHz) y Envolvente</h3>
-                <span class="legend-inline"><i class="dot-rose"></i> s_AM(t) &nbsp; <i class="dot-white"></i> Envolvente</span>
+                <h3 id="tx-mod-title">TX AM + Canal (20 ms)</h3>
+                <span class="legend-inline"><i class="dot-rose" id="tx-mod-dot"></i> Señal + Ruido &nbsp; <i class="dot-white"></i> Envolvente (AM)</span>
               </div>
-              <canvas id="cv-rf-am"></canvas>
+              <canvas id="cv-tx-mod"></canvas>
             </div>
           </div>
         </section>
 
-        <!-- TAB 2: Analog Modulations -->
-        <section id="tab-analog" class="tab-content">
+        <!-- TAB 2: Receiver & Demodulation -->
+        <section id="tab-rx" class="tab-content">
           <div class="tab-audio-bar">
-            <button id="btn-play-am-demod" class="btn btn-sm" type="button">Escuchar demodulada</button>
-            <span id="lbl-am-demod" class="mono-sm">Detección de envolvente |1 + m·m(t)| (m = 0.80)</span>
+            <button id="btn-play-demod" class="btn btn-sm btn-active" type="button">Escuchar voz demodulada</button>
+            <span id="lbl-rx-info" class="mono-sm">Receptor AM | Ruido σ = 0.00</span>
           </div>
           <div class="charts-grid-2">
             <div class="chart-card">
-              <div class="chart-header"><h3>AM — Dominio del Tiempo</h3><span class="mono-sm">Amplitud</span></div>
-              <canvas id="cv-am-time"></canvas>
+              <div class="chart-header">
+                <h3 id="rx-spec-title">Espectro FFT Recibido (0 – 22 kHz)</h3>
+                <span class="mono-sm">Señal modulada en f_c</span>
+              </div>
+              <canvas id="cv-rx-fft"></canvas>
             </div>
             <div class="chart-card">
-              <div class="chart-header"><h3>AM — Espectro FFT (0 – 22 kHz)</h3><span class="mono-sm">Bandas laterales</span></div>
-              <canvas id="cv-am-fft"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>FM — Dominio del Tiempo</h3><span class="mono-sm">Frecuencia instantánea</span></div>
-              <canvas id="cv-fm-time"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>FM — Espectro FFT (0 – 22 kHz)</h3><span class="mono-sm">Regla de Carson</span></div>
-              <canvas id="cv-fm-fft"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>PM — Dominio del Tiempo</h3><span class="mono-sm">Desfase proporcional</span></div>
-              <canvas id="cv-pm-time"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>PM — Espectro FFT (0 – 22 kHz)</h3><span class="mono-sm">Dispersión angular</span></div>
-              <canvas id="cv-pm-fft"></canvas>
+              <div class="chart-header">
+                <h3 id="rx-rec-title">Voz Recuperada vs. Original (60 ms)</h3>
+                <span class="legend-inline"><i class="dot-gray"></i> Original &nbsp; <i class="dot-green"></i> Demodulada</span>
+              </div>
+              <canvas id="cv-rx-rec"></canvas>
             </div>
           </div>
         </section>
 
-        <!-- TAB 3: Digital Modulations -->
-        <section id="tab-digital" class="tab-content">
-          <div class="bitstream-bar">
-            <span class="metric-label">TRAMA PCM ACTIVA (16 BITS):</span>
-            <code id="digital-bits" class="bits-code">1011001011010010</code>
-            <button id="btn-play-pcm" class="btn btn-sm ml-auto" type="button">Escuchar PCM (4 bits)</button>
-          </div>
-          <div class="charts-grid-2">
-            <div class="chart-card">
-              <div class="chart-header"><h3>ASK (OOK) — Tiempo</h3><span class="mono-sm">Bit 1 = Portadora | Bit 0 = 0</span></div>
-              <canvas id="cv-ask-time"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>ASK — Espectro FFT</h3><span class="mono-sm">Sinc centrada en f_c</span></div>
-              <canvas id="cv-ask-fft"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>FSK — Tiempo</h3><span class="mono-sm">Bit 1 = f_c | Bit 0 = f_c/2</span></div>
-              <canvas id="cv-fsk-time"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>FSK — Espectro FFT</h3><span class="mono-sm">Dos picos (f_c/2 y f_c)</span></div>
-              <canvas id="cv-fsk-fft"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>PSK (BPSK) — Tiempo</h3><span class="mono-sm">Inversión de fase 180°</span></div>
-              <canvas id="cv-psk-time"></canvas>
-            </div>
-            <div class="chart-card">
-              <div class="chart-header"><h3>PSK — Espectro FFT</h3><span class="mono-sm">Sin portadora DC residual</span></div>
-              <canvas id="cv-psk-fft"></canvas>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 4: Harmonics & Synthesis -->
+        <!-- TAB 3: Harmonics & Synthesis (0 to 10, default 5) -->
         <section id="tab-harmonics" class="tab-content">
           <div class="harmonics-toolbar">
             <button id="btn-harm-refresh" class="btn" type="button">Analizar FFT</button>
             <div class="delay-control">
               <label for="sl-harm-n">Armónicos (N):</label>
-              <input id="sl-harm-n" type="range" min="1" max="50" step="1" value="10" />
-              <span id="val-harm-n" class="mono">10</span>
+              <input id="sl-harm-n" type="range" min="0" max="10" step="1" value="5" />
+              <span id="val-harm-n" class="mono">5</span>
             </div>
             <div class="delay-control">
               <label for="sl-ancho-hz">Ancho pico:</label>
@@ -289,17 +262,17 @@
             </div>
             <button id="btn-harm-all" class="btn btn-outline" type="button">Todos</button>
             <button id="btn-harm-none" class="btn btn-outline" type="button">Ninguno</button>
-            <button id="btn-harm-135" class="btn btn-outline" type="button">1, 3 y 5</button>
             <div class="delay-control">
               <label for="sl-delay">Retardo pares:</label>
               <input id="sl-delay" type="range" min="0" max="15" step="0.5" value="0" />
               <span id="val-delay" class="mono">0.0 ms</span>
             </div>
+            <button id="btn-harm-orig" class="btn btn-outline" type="button">Escuchar original</button>
             <button id="btn-harm-play" class="btn btn-active" type="button">Reproducir síntesis</button>
           </div>
 
           <div class="harmonics-summary">
-            <span id="harm-summary-text" class="mono-sm">Detectados: 0 armónicos | Activos: 0 / 0</span>
+            <span id="harm-summary-text" class="mono-sm">Armónicos detectados: 5 (rango 0 - 10) | Activos: 5</span>
           </div>
 
           <div id="harmonics-checks" class="harmonics-grid"></div>
@@ -315,7 +288,7 @@
             <div class="chart-card">
               <div class="chart-header">
                 <h3>Reconstrucción Temporal (40 ms)</h3>
-                <span class="legend-inline"><i class="dot-gray"></i> Original &nbsp; <i class="dot-green"></i> Sintetizada</span>
+                <span class="legend-inline"><i class="dot-gray"></i> Original &nbsp; <i class="dot-green"></i> Recuperada</span>
               </div>
               <canvas id="cv-harm-time"></canvas>
             </div>

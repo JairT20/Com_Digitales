@@ -479,6 +479,19 @@ canvas {
   opacity: 0.32;
 }
 
+.select-flat {
+  width: 100%;
+  background-color: var(--bg-root);
+  color: var(--accent-white);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  padding: 6px 8px;
+  font-family: "Roboto", sans-serif;
+  font-size: 13px;
+  outline: none;
+  cursor: pointer;
+}
+
 /* Digital Bitstream Bar */
 .bitstream-bar {
   display: flex;
